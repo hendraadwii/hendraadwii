@@ -1,50 +1,81 @@
-// Menggambar gambar/statistik.svg dari data publik GitHub. Jalankan: node .github/statistik.mjs (atau lewat Actions, .github/workflows/statistik.yml).
-import { readFileSync, writeFileSync } from 'node:fs'
+// Menggambar ular kontribusi dan kartu statistik dari data publik GitHub.
+// Jalankan: node .github/statistik.mjs (atau lewat Actions, .github/workflows/statistik.yml).
+import { writeFileSync } from 'node:fs'
 
-const AKUN = 'hendraadwii'
+const AKUN = 'hendraadwii', NAMA = 'Dwi'
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
-const G = '#1c1420'
-const ambil = async (url, headers) => { const r = await fetch(url, { headers }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r }
+const headers = { 'User-Agent': 'statistik-profil', ...(process.env.GITHUB_TOKEN && { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }) }
+const ambil = async (url, h) => { const r = await fetch(url, { headers: h }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r }
+const simpan = (nama, isi) => writeFileSync(new URL(`../gambar/${nama}.svg`, import.meta.url), isi + '\n')
+const angka = (n) => n.toLocaleString('id-ID')
 
-// Data
-const html = await (await ambil(`https://github.com/users/${AKUN}/contributions`)).text()
+// ---------- Data ----------
+const [html, akun, cari] = await Promise.all([
+  ambil(`https://github.com/users/${AKUN}/contributions`).then((r) => r.text()),
+  ambil(`https://api.github.com/users/${AKUN}`, headers).then((r) => r.json()),
+  ambil(`https://api.github.com/search/commits?q=author:${AKUN}&per_page=1`, headers).then((r) => r.json()),
+])
 const jumlah = new Map([...html.matchAll(/for="(contribution-day-component-[\d-]+)"[^>]*>\s*([\d,]+|No) contribution/g)].map(([, id, n]) => [id, n === 'No' ? 0 : Number(n.replaceAll(',', ''))]))
-const hari = [...html.matchAll(/<td[^>]*data-date="([\d-]+)"[^>]*id="([^"]+)"/g)].map(([, tanggal, id]) => { if (!jumlah.has(id)) throw new Error(`Jumlah ${tanggal} tidak terbaca`); return { tanggal, n: jumlah.get(id) } }).sort((a, b) => a.tanggal.localeCompare(b.tanggal))
+const hari = [...html.matchAll(/<td[^>]*data-date="([\d-]+)"[^>]*id="contribution-day-component-(\d+)-(\d+)"[^>]*data-level="(\d)"/g)].map(([, tanggal, y, x, level]) => {
+  const n = jumlah.get(`contribution-day-component-${y}-${x}`)
+  if (n === undefined) throw new Error(`Jumlah ${tanggal} tidak terbaca`)
+  return { tanggal, x: +x, y: +y, level: +level, n }
+}).sort((a, b) => a.tanggal.localeCompare(b.tanggal))
 if (hari.length < 300) throw new Error('Data kontribusi tidak terbaca')
-let beruntun = 0, terpanjang = 0
-for (const h of hari) { beruntun = h.n ? beruntun + 1 : 0; terpanjang = Math.max(terpanjang, beruntun) }
-const total = hari.reduce((a, h) => a + h.n, 0), aktif = hari.filter((h) => h.n).length, ramai = Math.max(...hari.map((h) => h.n))
+const total = hari.reduce((a, h) => a + h.n, 0), aktif = hari.filter((h) => h.n).length, rekor = Math.max(...hari.map((h) => h.n))
 const bulan = {}
 for (const h of hari) bulan[h.tanggal.slice(0, 7)] = (bulan[h.tanggal.slice(0, 7)] ?? 0) + h.n
-const perBulan = Object.entries(bulan).slice(-12).map(([k, n]) => [BULAN[k.slice(5) - 1], n])
-const angka = (n) => n.toLocaleString('id-ID')
-console.log({ total, aktif, terpanjang, ramai, perBulan: perBulan.join(' ') })
+const perBulan = Object.entries(bulan).slice(-12)
+console.log({ total, aktif, rekor, commit: cari.total_count, repo: akun.public_repos })
 
-// Gambar
-const huruf = JSON.parse(readFileSync(new URL('huruf.json', import.meta.url)))
-const g = (w = 6) => `stroke="${G}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`
-function teks(jenis, t, x, y, ukuran, isi = G, rata = 'kiri', garis = '') {
-  const s = ukuran / 100, lebar = [...t].reduce((a, c) => a + huruf[jenis][c][0], 0)
-  let maju = 0
-  const d = [...t].map((c) => { const p = `<path transform="translate(${maju.toFixed(1)} 0)" d="${huruf[jenis][c][1]}"/>`; maju += huruf[jenis][c][0]; return p }).join('')
-  return `<g transform="translate(${(x - (rata === 'tengah' ? lebar * s / 2 : rata === 'kanan' ? lebar * s : 0)).toFixed(1)} ${y}) scale(${s})" fill="${isi}" ${garis}>${d}</g>`
+// ---------- Ular ----------
+const KOLOM = Math.max(...hari.map((h) => h.x)) + 1, TUBUH = 5, kunci = (x, y) => `${x},${y}`
+function jalur() {
+  const rute = []
+  for (let x = -TUBUH - 1; x <= -1; x++) rute.push([x, 3])
+  const sisa = new Set(hari.filter((h) => h.n).map((h) => kunci(h.x, h.y)))
+  // Cari jalan terpendek ke salah satu tujuan tanpa menabrak tubuh sendiri.
+  const ke = (sampai) => {
+    const badan = new Set(rute.slice(-TUBUH).map(([x, y]) => kunci(x, y))), awal = rute.at(-1), dari = new Map([[kunci(...awal), null]]), antre = [awal]
+    while (antre.length) {
+      const [x, y] = antre.shift()
+      if (sampai(x, y)) { const j = []; for (let k = [x, y]; k; k = dari.get(kunci(...k))) j.unshift(k); for (const p of j.slice(1)) { rute.push(p); sisa.delete(kunci(...p)) } return }
+      for (const [dx, dy] of [[1, 0], [0, 1], [0, -1], [-1, 0]]) { const p = [x + dx, y + dy], k = kunci(...p); if (p[1] < 0 || p[1] > 6 || p[0] < -1 || p[0] > KOLOM || badan.has(k) || dari.has(k)) continue; dari.set(k, [x, y]); antre.push(p) }
+    }
+    throw new Error('Ular buntu')
+  }
+  while (sisa.size) { const kiri = Math.min(...[...sisa].map((k) => +k.split(',')[0])); ke((x, y) => x === kiri && sisa.has(kunci(x, y))) }
+  ke((x) => x === KOLOM)
+  for (let i = 1; i <= TUBUH + 2; i++) rute.push([KOLOM + i, rute.at(-1)[1]])
+  return rute
 }
-const judul = (t, x, y, u, isi, bayang) => teks('judul', t, x + 4, y + 5, u, bayang, 'kiri', `stroke="${bayang}" stroke-width="13" stroke-linejoin="round"`) + teks('judul', t, x, y, u, G, 'kiri', `stroke="${G}" stroke-width="13" stroke-linejoin="round"`) + teks('judul', t, x, y, u, isi)
+const rute = jalur(), LANGKAH = .1, JEDA = 14, n = rute.length + JEDA, DUR = +(n * LANGKAH).toFixed(1), P = 16, K = 12, persen = (i) => +(i / n * 100).toFixed(2)
+function ular(tema) {
+  const px = (v) => 8 + v * P, W = KOLOM * P + 12, sudut = rute.filter((p, i) => !i || i === rute.length - 1 || p[0] - rute[i - 1][0] !== rute[i + 1][0] - p[0] || p[1] - rute[i - 1][1] !== rute[i + 1][1] - p[1])
+  let css = `.u{animation:u ${DUR}s linear infinite backwards}@keyframes u{${sudut.map((p) => `${persen(rute.indexOf(p))}%{transform:translate(${px(p[0])}px,${px(p[1])}px)}`).join('')}100%{transform:translate(${px(rute.at(-1)[0])}px,${px(rute.at(-1)[1])}px)}}.m,.b{animation-duration:${DUR}s;animation-iteration-count:infinite;animation-timing-function:step-end}`
+  const isi = hari.filter((h) => h.n).map((h) => ({ ...h, t: rute.findIndex(([x, y]) => x === h.x && y === h.y) })).sort((a, b) => a.t - b.t), lebar = (W - 16) / isi.length
+  isi.forEach((h, i) => { css += `.m${i}{animation-name:m${i}}@keyframes m${i}{0%{fill:${tema.hijau[h.level]}}${persen(h.t + .5)}%,100%{fill:${tema.hijau[0]}}}.b${i}{animation-name:b${i}}@keyframes b${i}{0%{opacity:0}${persen(h.t + .5)}%,100%{opacity:1}}` })
+  const kotak = hari.map((h) => { const i = isi.findIndex((m) => m.x === h.x && m.y === h.y); return `<rect ${i < 0 ? '' : `class="m m${i}" `}x="${px(h.x)}" y="${px(h.y)}" width="${K}" height="${K}" rx="2.5" fill="${tema.hijau[h.level]}"/>` }).join('')
+  const batang = isi.map((h, i) => `<rect class="b b${i}" x="${(8 + i * lebar).toFixed(1)}" y="134" width="${(lebar + .5).toFixed(1)}" height="10" fill="${tema.hijau[h.level]}"/>`).join('')
+  const badan = Array.from({ length: TUBUH }, (_, i) => { const s = [14, 13, 12, 10, 8][i], o = (K - s) / 2; return `<g class="u" style="animation-delay:${(i * LANGKAH).toFixed(1)}s" transform="translate(-60 0)"><rect x="${o}" y="${o}" width="${s}" height="${s}" rx="${s * .32}" fill="${tema.ular}"/>${i ? '' : '<circle cx="4" cy="4.5" r="1.7" fill="#fff"/><circle cx="8.5" cy="4.5" r="1.7" fill="#fff"/>'}</g>` }).reverse().join('')
+  const label = `Ular memakan grafik kontribusi ${NAMA}: ${angka(total)} kontribusi dalam ${aktif} hari aktif`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 152" width="${W}" height="152" role="img" aria-label="${label}"><title>${label}</title><style>${css}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>${kotak}${batang}${badan}</svg>`
+}
+simpan('ular-gelap', ular({ hijau: ['#21262d', '#0e6b34', '#16a34a', '#39d353', '#8ff0a4'], ular: '#a855f7' }))
+simpan('ular-terang', ular({ hijau: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'], ular: '#8b2fd6' }))
 
-const stiker = [[angka(total), 'kontribusi setahun', '#ffd23f', -2], [angka(aktif), 'hari aktif ngoding', '#ff8fa3', 2], [angka(terpanjang), 'hari tanpa bolos', '#8fd3ff', 1.5], [angka(ramai), 'rekor sehari', '#c9a6ff', -1.5]]
-  .map(([n, t, c, r], i) => `<g transform="translate(${184 + (i % 2) * 262} ${226 + (i > 1) * 194}) rotate(${r})"><g class="st" style="animation-delay:${i * .12}s"><rect x="-122" y="-80" width="244" height="168" rx="22" fill="${c}" ${g(7)}/>${teks('judul', n, 0, 28, 104, G, 'tengah')}${teks('isi', t, 0, 68, 25, G, 'tengah')}</g></g>`).join('')
-
-const DASAR = 486, puncak = Math.max(1, ...perBulan.map(([, n]) => n)), juara = perBulan.findIndex(([, n]) => n === puncak)
-const batang = perBulan.map(([b, n], i) => {
-  const x = 636 + i * 48.5, t = n ? Math.max(14, n / puncak * 210) : 0, w = 38, cx = x + w / 2
-  const isi = n
-    ? `<g class="bt" style="animation-delay:${(.3 + i * .07).toFixed(2)}s"><rect x="${x}" y="${DASAR - t}" width="${w}" height="${t}" rx="8" fill="${i === juara ? '#ff4d5a' : '#4a6cf7'}" ${g(6)}/></g>${i === juara ? teks('isi', angka(n), cx, DASAR - t + 34, angka(n).length > 3 ? 15 : angka(n).length > 2 ? 19 : 24, '#fff', 'tengah') : teks('isi', angka(n), cx, DASAR - t - 14, angka(n).length > 3 ? 19 : 24, G, 'tengah')}`
-    : `<g class="zz" style="animation-delay:${(i * .35).toFixed(2)}s">${teks('judul', 'z', cx - 8, DASAR - 14, 26)}${teks('judul', 'Z', cx + 2, DASAR - 32, 36)}</g>`
-  return isi + teks('isi', b, cx, DASAR + 34, 21, G, 'tengah')
-}).join('')
-const kx = 636 + juara * 48.5 + 19, ky = DASAR - 210
-const kucing = `<g transform="translate(${kx} ${ky})"><g class="kc"><path d="M30 -16q34 2 30 -30" fill="none" stroke="${G}" stroke-width="17" stroke-linecap="round"/><path d="M30 -16q34 2 30 -30" fill="none" stroke="#ff9d45" stroke-width="8" stroke-linecap="round"/><path d="M-32 -3Q-36 -54 0 -56T32 -3Z" fill="#ff9d45" ${g(6)}/><path d="M-38 -62L-35 -102L-15 -86H15L35 -102L38 -62Q36 -34 0 -34T-38 -62Z" fill="#ff9d45" ${g(6)}/><circle cx="-15" cy="-65" r="5" fill="${G}"/><circle cx="15" cy="-65" r="5" fill="${G}"/><path d="M-4 -56h8l-4 4zM0 -52q-5 6 -9 2M0 -52q5 6 9 2" fill="#ff7b86" ${g(3)}/></g></g>`
-const [th, bl, tg] = hari.at(-1).tanggal.split('-'), per = `Data asli GitHub, ${Number(tg)} ${BULAN[bl - 1]} ${th}`
-const label = `Statistik GitHub ${AKUN}: ${angka(total)} kontribusi setahun terakhir, ${aktif} hari aktif, ${terpanjang} hari beruntun, rekor ${angka(ramai)} kontribusi sehari`
-
-writeFileSync(new URL('../gambar/statistik.svg', import.meta.url), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 580" width="1280" height="580" role="img" aria-label="${label}"><title>${label}</title><style>.st,.bt,.kc{transform-box:fill-box}.st{transform-origin:center;animation:st .6s cubic-bezier(.2,1.6,.4,1) backwards}@keyframes st{from{transform:scale(.3) rotate(-14deg)}}.bt{transform-origin:50% 100%;animation:bt .7s cubic-bezier(.2,1.5,.4,1) backwards}@keyframes bt{from{transform:scaleY(0)}}.kc{transform-origin:50% 100%;animation:kc 2.4s ease-in-out infinite}@keyframes kc{50%{transform:scale(1.05,.94)}}.zz{animation:zz 3.6s ease-in-out infinite}@keyframes zz{50%{transform:translateY(-9px);opacity:.45}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><defs><pattern id="t" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="14" cy="14" r="5" fill="#1fb877"/></pattern></defs><rect x="6" y="6" width="1268" height="568" rx="28" fill="#3ddc97"/><rect x="6" y="6" width="1268" height="568" rx="28" fill="url(#t)" opacity=".5"/>${judul('STATISTIK NGODING', 62, 104, 76, '#fff', '#ff4d5a')}${teks('isi', per, 1226, 98, 30, G, 'kanan')}${stiker}<rect x="606" y="128" width="624" height="410" rx="24" fill="#fff" ${g(7)}/><path d="M630 ${DASAR}H1206" ${g(6)}/>${batang}${kucing}<rect x="6" y="6" width="1268" height="568" rx="28" fill="none" ${g(10)}/></svg>\n`)
+// ---------- Kartu statistik ----------
+const IKON = {
+  grafik: 'M1.5 1.75V13.5h13.75a.75.75 0 0 1 0 1.5H.75a.75.75 0 0 1-.75-.75V1.75a.75.75 0 0 1 1.5 0Zm14.28 2.53-5.25 5.25a.75.75 0 0 1-1.06 0L7 7.06 4.28 9.78a.751.751 0 0 1-1.06-1.06l3.25-3.25a.75.75 0 0 1 1.06 0L10 7.94l4.72-4.72a.751.751 0 0 1 1.06 1.06Z',
+  commit: 'M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z',
+  kalender: 'M4.75 0a.75.75 0 0 1 .75.75V2h5V.75a.75.75 0 0 1 1.5 0V2h1.25c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 16H2.75A1.75 1.75 0 0 1 1 14.25V3.75C1 2.784 1.784 2 2.75 2H4V.75A.75.75 0 0 1 4.75 0ZM2.5 7.5v6.75c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V7.5Zm10.75-4H2.75a.25.25 0 0 0-.25.25V6h11V3.75a.25.25 0 0 0-.25-.25Z',
+  bintang: 'M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z',
+  repo: 'M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.495 2.495 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.486 2.486 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z',
+}
+const [th, bl, tg] = hari.at(-1).tanggal.split('-')
+const baris = [['grafik', 'Kontribusi setahun', total], ['commit', 'Total commit publik', cari.total_count], ['kalender', 'Hari aktif', aktif], ['bintang', 'Rekor sehari', rekor], ['repo', 'Repo publik', akun.public_repos]]
+  .map(([k, t, v], i) => `<g class="r" style="animation-delay:${.3 + i * .12}s"><path transform="translate(25 ${61 + i * 25})" fill="#f8d847" d="${IKON[k]}"/><text x="52" y="${74 + i * 25}">${t}:</text><text x="222" y="${74 + i * 25}">${angka(v)}</text></g>`).join('')
+const puncak = Math.max(1, ...perBulan.map(([, v]) => v)), titik = (a, r) => `${(395 + Math.cos(a) * r).toFixed(1)} ${(112 + Math.sin(a) * r).toFixed(1)}`
+const cincin = perBulan.map(([k, v], i) => { const a = -Math.PI / 2 + i * Math.PI / 6 + .06, b = a + Math.PI / 6 - .12; return `<path class="c" style="animation-delay:${(.3 + i * .08).toFixed(2)}s" d="M${titik(a, 52)}A52 52 0 0 1 ${titik(b, 52)}" stroke="#fe428e" stroke-opacity="${v ? (.5 + .5 * v / puncak).toFixed(2) : .16}"><title>${BULAN[k.slice(5) - 1]}: ${angka(v)}</title></path>` }).join('')
+const label = `Statistik GitHub ${NAMA}: ${angka(total)} kontribusi setahun, ${angka(cari.total_count)} commit publik, ${aktif} hari aktif, rekor ${angka(rekor)} sehari, ${akun.public_repos} repo publik`
+simpan('statistik', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 495 210" width="495" height="210" role="img" aria-label="${label}"><title>${label}</title><style>text{font:600 14px 'Segoe UI',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#a9fef7}.j{font-size:18px;fill:#fe428e}.k{font-size:11px;font-weight:400;fill:#8d8aa8}.t{text-anchor:middle}.r{animation:r .5s ease-out backwards}@keyframes r{from{opacity:0;transform:translateX(-12px)}}.c{animation:c .4s ease-out backwards}@keyframes c{from{opacity:0}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><rect x=".5" y=".5" width="494" height="209" rx="6" fill="#141321" stroke="#e4e2e2" stroke-opacity=".7"/><text class="j" x="25" y="36">Statistik GitHub ${NAMA}</text>${baris}<g fill="none" stroke-width="9">${cincin}</g><text class="t" x="395" y="116" style="font-size:27px">${angka(total)}</text><text class="t k" x="395" y="133">12 bulan</text><text class="k" x="25" y="195">Data GitHub, ${+tg} ${BULAN[bl - 1]} ${th}</text></svg>`)
