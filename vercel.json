@@ -1,0 +1,15 @@
+{
+  "rewrites": [
+    {
+      "source": "/:nama(kontribusi-gelap|kontribusi-terang|statistik-gelap|statistik-terang).svg",
+      "destination": "/api/gambar?nama=:nama"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "https://github.com/hendraadwii",
+      "permanent": false
+    }
+  ]
+}
