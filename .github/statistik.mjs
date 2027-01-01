@@ -1,14 +1,19 @@
-// Menggambar gambar/kontribusi.svg dari data publik GitHub: dua ular, masing-masing memakan separuh grafik.
+// Menggambar ular kontribusi dan kartu statistik dari data publik GitHub.
 // Jalankan: node .github/statistik.mjs (atau lewat Actions, .github/workflows/statistik.yml).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 
-const AKUN = 'hendraadwii'
+const AKUN = 'hendraadwii', NAMA = 'Dwi'
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
-const ambil = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r }
+const headers = { 'User-Agent': 'statistik-profil', ...(process.env.GITHUB_TOKEN && { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }) }
+const ambil = async (url, h) => { const r = await fetch(url, { headers: h }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r }
+const simpan = (nama, isi) => writeFileSync(new URL(`../gambar/${nama}.svg`, import.meta.url), isi + '\n')
 const angka = (n) => n.toLocaleString('id-ID')
 
 // ---------- Data ----------
-const html = await (await ambil(`https://github.com/users/${AKUN}/contributions`)).text()
+const [html, akun] = await Promise.all([
+  ambil(`https://github.com/users/${AKUN}/contributions`).then((r) => r.text()),
+  ambil(`https://api.github.com/users/${AKUN}`, headers).then((r) => r.json()),
+])
 const jumlah = new Map([...html.matchAll(/for="(contribution-day-component-[\d-]+)"[^>]*>\s*([\d,]+|No) contribution/g)].map(([, id, n]) => [id, n === 'No' ? 0 : Number(n.replaceAll(',', ''))]))
 const hari = [...html.matchAll(/<td[^>]*data-date="([\d-]+)"[^>]*id="contribution-day-component-(\d+)-(\d+)"[^>]*data-level="(\d)"/g)].map(([, tanggal, y, x, level]) => {
   const n = jumlah.get(`contribution-day-component-${y}-${x}`)
@@ -16,53 +21,54 @@ const hari = [...html.matchAll(/<td[^>]*data-date="([\d-]+)"[^>]*id="contributio
   return { tanggal, x: +x, y: +y, level: +level, n }
 }).sort((a, b) => a.tanggal.localeCompare(b.tanggal))
 if (hari.length < 300) throw new Error('Data kontribusi tidak terbaca')
-const total = hari.reduce((a, h) => a + h.n, 0), aktif = hari.filter((h) => h.n).length
-console.log({ total, aktif })
+const total = hari.reduce((a, h) => a + h.n, 0), aktif = hari.filter((h) => h.n).length, rekor = Math.max(...hari.map((h) => h.n))
+const bulan = {}
+for (const h of hari) bulan[h.tanggal.slice(0, 7)] = (bulan[h.tanggal.slice(0, 7)] ?? 0) + h.n
+const perBulan = Object.entries(bulan).slice(-12)
+console.log({ total, aktif, rekor, repo: akun.public_repos })
 
-// ---------- Gambar ----------
-const HIJAU = '#07503a', MERAH_MUDA = '#ffb3d4', W = 1280, H = 430, P = 22, K = 17, TUBUH = 6, LANGKAH = .11, JEDA = 16
-const KOLOM = Math.max(...hari.map((h) => h.x)) + 1, TENGAH = Math.floor(KOLOM / 2), px = (x) => W / 2 + (x - TENGAH) * P + (P - K) / 2, py = (y) => 216 + y * P, kunci = (x, y) => `${x},${y}`
-const huruf = JSON.parse(readFileSync(new URL('huruf.json', import.meta.url)))
-function teks(jenis, t, x, y, ukuran, isi, kanan) {
-  const s = ukuran / 100, lebar = [...t].reduce((a, c) => a + huruf[jenis][c][0], 0)
-  let maju = 0
-  return { lebar: lebar * s, isi: `<g fill="${isi}" transform="translate(${(kanan ? x - lebar * s : x).toFixed(1)} ${y}) scale(${s})">${[...t].map((c) => { const p = `<path transform="translate(${maju.toFixed(1)} 0)" d="${huruf[jenis][c][1]}"/>`; maju += huruf[jenis][c][0]; return p }).join('')}</g>` }
-}
-
-// Ular kiri masuk dari tepi kiri, ular kanan dari tepi kanan. Keduanya keluar lewat atas di dekat garis tengah.
-function jalur(kiri) {
-  const arah = kiri ? 1 : -1, [min, maks] = kiri ? [0, TENGAH - 1] : [TENGAH, KOLOM - 1], tepi = kiri ? 0 : KOLOM - 1, rute = []
-  for (let i = TUBUH + 3; i >= 0; i--) rute.push([tepi - arah * i, 3])
-  const sisa = new Set(hari.filter((h) => h.n && h.x >= min && h.x <= maks).map((h) => kunci(h.x, h.y)))
-  sisa.delete(kunci(tepi, 3))
+// ---------- Ular ----------
+const KOLOM = Math.max(...hari.map((h) => h.x)) + 1, TUBUH = 5, kunci = (x, y) => `${x},${y}`
+function jalur() {
+  const rute = []
+  for (let x = -TUBUH - 1; x <= -1; x++) rute.push([x, 3])
+  const sisa = new Set(hari.filter((h) => h.n).map((h) => kunci(h.x, h.y)))
+  // Cari jalan terpendek ke salah satu tujuan tanpa menabrak tubuh sendiri.
   const ke = (sampai) => {
     const badan = new Set(rute.slice(-TUBUH).map(([x, y]) => kunci(x, y))), awal = rute.at(-1), dari = new Map([[kunci(...awal), null]]), antre = [awal]
     while (antre.length) {
       const [x, y] = antre.shift()
       if (sampai(x, y)) { const j = []; for (let k = [x, y]; k; k = dari.get(kunci(...k))) j.unshift(k); for (const p of j.slice(1)) { rute.push(p); sisa.delete(kunci(...p)) } return }
-      for (const [dx, dy] of [[arah, 0], [0, 1], [0, -1], [-arah, 0]]) { const p = [x + dx, y + dy], k = kunci(...p); if (p[1] < 0 || p[1] > 6 || p[0] < min || p[0] > maks || badan.has(k) || dari.has(k)) continue; dari.set(k, [x, y]); antre.push(p) }
+      for (const [dx, dy] of [[1, 0], [0, 1], [0, -1], [-1, 0]]) { const p = [x + dx, y + dy], k = kunci(...p); if (p[1] < 0 || p[1] > 6 || p[0] < -1 || p[0] > KOLOM || badan.has(k) || dari.has(k)) continue; dari.set(k, [x, y]); antre.push(p) }
     }
-    sisa.clear(); rute.buntu = true // terjepit tubuh sendiri: langsung keluar
+    throw new Error('Ular buntu')
   }
-  while (sisa.size) { const x0 = [...sisa].map((k) => +k.split(',')[0]).reduce((a, b) => (kiri ? a < b : a > b) ? a : b); ke((x, y) => x === x0 && sisa.has(kunci(x, y))) }
+  while (sisa.size) { const kiri = Math.min(...[...sisa].map((k) => +k.split(',')[0])); ke((x, y) => x === kiri && sisa.has(kunci(x, y))) }
+  ke((x) => x === KOLOM)
+  for (let i = 1; i <= TUBUH + 2; i++) rute.push([KOLOM + i, rute.at(-1)[1]])
   return rute
 }
-const sisi = [[true, HIJAU, MERAH_MUDA], [false, MERAH_MUDA, HIJAU]].map(([kiri, bg, fg]) => ({ kiri, bg, fg, rute: jalur(kiri) }))
-const n = Math.max(...sisi.map((s) => s.rute.length)) + JEDA, DUR = (n * LANGKAH).toFixed(1), persen = (i) => +(i / n * 100).toFixed(2)
-let css = `.u,.m{animation-duration:${DUR}s;animation-iteration-count:infinite}.u{animation-timing-function:linear;animation-fill-mode:backwards}.m{animation-timing-function:step-end}`
-const TERANG = [.13, .45, .62, .8, 1]
-const gambar = sisi.map(({ kiri, bg, fg, rute }, s) => {
-  const akhir = rute.length - 1, sudut = rute.map((p, i) => [p, i]).filter(([p, i]) => !i || i === akhir || p[0] - rute[i - 1][0] !== rute[i + 1][0] - p[0] || p[1] - rute[i - 1][1] !== rute[i + 1][1] - p[1])
-  const pindah = (p) => `transform:translate(${px(p[0])}px,${py(p[1])}px)`
-  css += `.u${s}{animation-name:u${s}}@keyframes u${s}{${sudut.map(([p, i]) => `${persen(i)}%{${pindah(p)}}`).join('')}${persen(n - 5)}%{${pindah(rute[akhir])};opacity:1}${persen(n - 2)}%,100%{${pindah(rute[akhir])};opacity:0}}`
-  const kotak = hari.filter((h) => (h.x < TENGAH) === kiri).map((h) => {
-    const t = h.n ? rute.findIndex(([x, y]) => x === h.x && y === h.y) : -1
-    if (t >= 0) css += `.m${h.x}-${h.y}{animation-name:m${h.x}-${h.y}}@keyframes m${h.x}-${h.y}{0%{fill-opacity:${TERANG[h.level]}}${persen(t + .5)}%,100%{fill-opacity:${TERANG[0]}}}`
-    return `<rect ${t < 0 ? '' : `class="m m${h.x}-${h.y}" `}x="${px(h.x)}" y="${py(h.y)}" width="${K}" height="${K}" fill-opacity="${TERANG[h.level]}"/>`
-  }).join('')
-  const badan = Array.from({ length: TUBUH }, (_, i) => { const u = P + 1 - i * 2.2, o = (K - u) / 2; return `<g class="u u${s}" style="animation-delay:${(i * LANGKAH).toFixed(2)}s" transform="translate(-99 0)"><rect x="${o.toFixed(1)}" y="${o.toFixed(1)}" width="${u.toFixed(1)}" height="${u.toFixed(1)}" rx="${i ? 5 : 8}"/>${i ? '' : `<circle cx="5" cy="7" r="3" fill="${bg}"/><circle cx="13" cy="7" r="3" fill="${bg}"/>`}</g>` }).reverse().join('')
-  const a = teks('besar', angka(kiri ? total : aktif), kiri ? 46 : W - 52, 132, 120, fg, !kiri), label = kiri ? ['kontribusi', 'setahun'] : ['hari aktif', 'ngoding'], lx = kiri ? 46 + a.lebar + 22 : W - 52 - a.lebar - 22
-  return `<path fill="${bg}" d="M${kiri ? 0 : W / 2} 0H${kiri ? W / 2 : W}V${H}H${kiri ? 0 : W / 2}z"/>${a.isi}${teks('biasa', label[0], lx, 84, 36, fg, !kiri).isi}${teks('biasa', label[1], lx, 128, 36, fg, !kiri).isi}<clipPath id="k${s}"><path d="M${kiri ? 0 : W / 2} 0H${kiri ? W / 2 : W}V${H}H${kiri ? 0 : W / 2}z"/></clipPath><g fill="${fg}" clip-path="url(#k${s})">${kotak}${badan}</g>`
-}).join('')
-const [th, bl, tg] = hari.at(-1).tanggal.split('-'), label = `${angka(total)} kontribusi setahun, ${aktif} hari aktif ngoding, per ${+tg} ${BULAN[bl - 1]} ${th}`
-writeFileSync(new URL('../gambar/kontribusi.svg', import.meta.url), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${label}"><title>${label}</title><style>${css}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>${gambar}${teks('biasa', `Data GitHub, ${+tg} ${BULAN[bl - 1]} ${th}`, 46, 406, 22, MERAH_MUDA).isi}</svg>\n`)
+const rute = jalur(), LANGKAH = .1, JEDA = 14, n = rute.length + JEDA, DUR = +(n * LANGKAH).toFixed(1), P = 16, K = 12, persen = (i) => +(i / n * 100).toFixed(2)
+function ular(tema) {
+  const px = (v) => 8 + v * P, W = KOLOM * P + 12, sudut = rute.filter((p, i) => !i || i === rute.length - 1 || p[0] - rute[i - 1][0] !== rute[i + 1][0] - p[0] || p[1] - rute[i - 1][1] !== rute[i + 1][1] - p[1])
+  let css = `.u{animation:u ${DUR}s linear infinite backwards}@keyframes u{${sudut.map((p) => `${persen(rute.indexOf(p))}%{transform:translate(${px(p[0])}px,${px(p[1])}px)}`).join('')}100%{transform:translate(${px(rute.at(-1)[0])}px,${px(rute.at(-1)[1])}px)}}.m{animation-duration:${DUR}s;animation-iteration-count:infinite;animation-timing-function:step-end}`
+  const isi = hari.filter((h) => h.n).map((h) => ({ ...h, t: rute.findIndex(([x, y]) => x === h.x && y === h.y) })).sort((a, b) => a.t - b.t)
+  isi.forEach((h, i) => { css += `.m${i}{animation-name:m${i}}@keyframes m${i}{0%{fill:${tema.hijau[h.level]}}${persen(h.t + .5)}%,100%{fill:${tema.hijau[0]}}}` })
+  const kotak = hari.map((h) => { const i = isi.findIndex((m) => m.x === h.x && m.y === h.y); return `<rect ${i < 0 ? '' : `class="m m${i}" `}x="${px(h.x)}" y="${px(h.y)}" width="${K}" height="${K}" rx="2.5" fill="${tema.hijau[h.level]}"/>` }).join('')
+  const badan = Array.from({ length: TUBUH }, (_, i) => { const s = [14, 13, 12, 10, 8][i], o = (K - s) / 2; return `<g class="u" style="animation-delay:${(i * LANGKAH).toFixed(1)}s" transform="translate(-60 0)"><rect x="${o}" y="${o}" width="${s}" height="${s}" rx="${s * .32}" fill="${tema.ular}"/>${i ? '' : '<circle cx="4" cy="4.5" r="1.7" fill="#fff"/><circle cx="8.5" cy="4.5" r="1.7" fill="#fff"/>'}</g>` }).reverse().join('')
+  const label = `Ular memakan grafik kontribusi ${NAMA}: ${angka(total)} kontribusi dalam ${aktif} hari aktif`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 124" width="${W}" height="124" role="img" aria-label="${label}"><title>${label}</title><style>${css}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>${kotak}${badan}</svg>`
+}
+simpan('ular-gelap', ular({ hijau: ['#21262d', '#0e6b34', '#16a34a', '#39d353', '#8ff0a4'], ular: '#a855f7' }))
+simpan('ular-terang', ular({ hijau: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'], ular: '#8b2fd6' }))
+
+// ---------- Kartu statistik ----------
+const [th, bl, tg] = hari.at(-1).tanggal.split('-'), puncak = Math.max(1, ...perBulan.map(([, v]) => v))
+function kartu(t) {
+  const batang = perBulan.map(([k, v], i) => { const h = v ? Math.max(5, v / puncak * 66) : 3, x = 22 + i * 27.2; return `<rect class="b" style="animation-delay:${(i * .05).toFixed(2)}s" x="${x.toFixed(1)}" y="${(146 - h).toFixed(1)}" width="17" height="${h.toFixed(1)}" rx="${v ? 3 : 1.5}" fill="${v ? t.hijau : t.garis}"/><text class="k t" x="${(x + 8.5).toFixed(1)}" y="162">${BULAN[k.slice(5) - 1]}</text>` }).join('')
+  const kecil = [[aktif, 'hari aktif', 22], [rekor, 'rekor sehari', 134], [akun.public_repos, 'repo publik', 252]].map(([v, n, x]) => `<text x="${x}" y="199" class="s">${angka(v)}</text><text class="k" x="${x}" y="215">${n}</text>`).join('')
+  const label = `${angka(total)} kontribusi setahun, ${aktif} hari aktif, rekor ${angka(rekor)} sehari, ${akun.public_repos} repo publik. Data GitHub per ${+tg} ${BULAN[bl - 1]} ${th}.`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 232" width="360" height="232" role="img" aria-label="${label}"><title>${label}</title><style>text{font-family:-apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;fill:${t.teks}}.a{font-size:32px;font-weight:600}.s{font-size:19px;font-weight:600}.k{font-size:11px;fill:${t.redup}}.t{text-anchor:middle;font-size:10px}.b{transform-box:fill-box;transform-origin:50% 100%;animation:b .6s cubic-bezier(.2,.8,.3,1) backwards}@keyframes b{from{transform:scaleY(0)}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style><rect x=".5" y=".5" width="359" height="231" rx="8" fill="${t.latar}" stroke="${t.garis}"/><text class="a" x="21" y="46">${angka(total)}</text><text class="k" style="font-size:12px" x="22" y="64">kontribusi setahun</text><text class="k" x="338" y="38" text-anchor="end">per ${+tg} ${BULAN[bl - 1]} ${th}</text>${batang}${kecil}</svg>`
+}
+simpan('statistik-gelap', kartu({ latar: '#0d1117', garis: '#30363d', teks: '#f0f6fc', redup: '#9198a1', hijau: '#39d353' }))
+simpan('statistik-terang', kartu({ latar: '#ffffff', garis: '#d1d9e0', teks: '#1f2328', redup: '#59636e', hijau: '#30a14e' }))
