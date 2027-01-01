@@ -59,8 +59,8 @@ function ular(tema) {
   const label = `Ular memakan grafik kontribusi ${NAMA}: ${angka(total)} kontribusi dalam ${aktif} hari aktif`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 124" width="${W}" height="124" role="img" aria-label="${label}"><title>${label}</title><style>${css}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>${kotak}${badan}</svg>`
 }
-simpan('ular-gelap', ular({ hijau: ['#21262d', '#0e6b34', '#16a34a', '#39d353', '#8ff0a4'], ular: '#a855f7' }))
-simpan('ular-terang', ular({ hijau: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'], ular: '#8b2fd6' }))
+simpan('kontribusi-gelap', ular({ hijau: ['#21262d', '#0e6b34', '#16a34a', '#39d353', '#8ff0a4'], ular: '#a855f7' }))
+simpan('kontribusi-terang', ular({ hijau: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'], ular: '#8b2fd6' }))
 
 // ---------- Kartu statistik ----------
 const [th, bl, tg] = hari.at(-1).tanggal.split('-'), puncak = Math.max(1, ...perBulan.map(([, v]) => v))

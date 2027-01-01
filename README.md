@@ -6,14 +6,13 @@
 
 - 🛡️ Lagi bikin **[SigapCVE](https://github.com/hendraadwii/SigapCVE)**, pengecek celah keamanan
 - 🌱 Lagi belajar keamanan aplikasi
-- 📦 Pernah bikin [library](https://github.com/hendraadwii/library) dan [management-stock](https://github.com/hendraadwii/management-stock)
 
-<a href="https://hendradwi.vercel.app/"><img src="gambar/portofolio.svg" alt="Portofolio" height="32"></a>
-<a href="https://www.instagram.com/dwzchys_"><img src="gambar/instagram.svg" alt="Instagram" height="32"></a>
+<a href="https://hendradwi.vercel.app/"><img src="gambar/tombol-portofolio.svg" alt="Portofolio" height="32"></a>
+<a href="https://www.instagram.com/dwzchys_"><img src="gambar/tombol-instagram.svg" alt="Instagram" height="32"></a>
 
-<br clear="right">
+<br clear="right"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="gambar/ular-gelap.svg"><img src="gambar/ular-terang.svg" alt="Ular yang memakan grafik kontribusi GitHub saya" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="gambar/kontribusi-gelap.svg"><img src="gambar/kontribusi-terang.svg" alt="Ular yang memakan grafik kontribusi GitHub saya" width="100%"></picture>
 
 <p align="center">
   <img src="gambar/alat/vuejs.svg" alt="Vue" title="Vue" width="34" height="34">&nbsp;
