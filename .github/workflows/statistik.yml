@@ -1,0 +1,24 @@
+name: Perbarui statistik
+on:
+  schedule:
+    - cron: '17 20 * * *' # setiap hari pukul 03.17 WIB
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  statistik:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node .github/statistik.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          git diff --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am 'Perbarui statistik'
+          git push
